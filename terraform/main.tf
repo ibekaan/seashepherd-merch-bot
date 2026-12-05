@@ -9,6 +9,55 @@ resource "aws_sns_topic" "alerts" {
   display_name = "Sea Shepherd Merch Bot"
 }
 
+data "aws_iam_policy_document" "sns_topic_policy" {
+  statement {
+    sid    = "AllowAccountOwnerFullAccess"
+    effect = "Allow"
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+
+    actions = [
+      "sns:GetTopicAttributes",
+      "sns:SetTopicAttributes",
+      "sns:AddPermission",
+      "sns:RemovePermission",
+      "sns:DeleteTopic",
+      "sns:Subscribe",
+      "sns:ListSubscriptionsByTopic",
+      "sns:Publish",
+    ]
+
+    resources = [aws_sns_topic.alerts.arn]
+  }
+
+  statement {
+    sid    = "AllowCloudWatchAlarmsPublish"
+    effect = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+
+    actions   = ["sns:Publish"]
+    resources = [aws_sns_topic.alerts.arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "alerts" {
+  arn    = aws_sns_topic.alerts.arn
+  policy = data.aws_iam_policy_document.sns_topic_policy.json
+}
+
 resource "aws_sns_topic_subscription" "email" {
   for_each = toset(var.notification_emails)
 
@@ -179,4 +228,31 @@ resource "aws_scheduler_schedule" "hourly_check" {
       maximum_event_age_in_seconds = 600
     }
   }
+}
+
+# ------------------------------------------------------------------------------
+# CloudWatch Alarm for Lambda Errors (e.g., IP block / Cloudflare / shop outage)
+# ------------------------------------------------------------------------------
+
+resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
+  alarm_name          = "${var.project_name}-lambda-errors"
+  alarm_description   = "Alerts via SNS if the Sea Shepherd Merch Bot Lambda fails for 3 consecutive hourly runs (e.g. AWS IP blocked by Cloudflare/Shopify or shop error)."
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  statistic           = "Sum"
+  period              = 3600
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  dimensions = {
+    FunctionName = aws_lambda_function.merch_bot.function_name
+  }
+
+  alarm_actions = [aws_sns_topic.alerts.arn]
+  ok_actions    = [aws_sns_topic.alerts.arn]
+
+  depends_on = [aws_sns_topic_policy.alerts]
 }

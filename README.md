@@ -7,14 +7,16 @@ Serverloser AWS-Monitoring-Bot, der regelmäßig prüft, ob die **Sea Shepherd U
 ## Architektur & Überblick
 
 ```
-EventBridge Scheduler / Rule (z. B. alle 5 Min.)
+EventBridge Scheduler (stündlich 06:00–22:00 Uhr, Europe/Berlin)
         │
         ▼
 AWS Lambda (Python 3.13, arm64) ──► HTTPS GET .js + SSR HTML (shop.sea-shepherd.de)
         │
         ├── Ausverkauft ──► Strukturiertes JSON-Log nach CloudWatch Logs
         │
-        └── Verfügbar!  ──► Amazon SNS Topic ──► E-Mail an Abonnenten
+        ├── Verfügbar!  ──► Amazon SNS Topic ──► E-Mail an Abonnenten
+        │
+        └── 3× Fehler   ──► CloudWatch Alarm ──► Amazon SNS Topic (Fehler-Warnung)
 ```
 
 - **Laufzeitumgebung:** AWS Lambda `python3.13` (`arm64`), **null externe Pip-Dependencies** (reine Python-Standardbibliothek + `boto3` aus der Lambda-Runtime).

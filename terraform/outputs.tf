@@ -32,3 +32,8 @@ output "notification_emails" {
   description = "Email addresses configured for SNS notifications"
   value       = var.notification_emails
 }
+
+output "lambda_errors_alarm_arn" {
+  description = "ARN of the CloudWatch Metric Alarm monitoring Lambda errors"
+  value       = aws_cloudwatch_metric_alarm.lambda_errors.arn
+}
